@@ -2,6 +2,8 @@
 pages/3_Manage.py - Week 11: add, edit and delete rows.
 """
 
+from datetime import datetime
+
 import pandas as pd
 import streamlit as st
 
@@ -29,29 +31,68 @@ with add_tab:
     with st.form("add_form"):
         values = {}
         for column in columns:
-            if is_number[column]:
-                values[column] = st.number_input(column, value=0.0)
+            if column == "created_at":
+                now_value = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                st.text_input(column, value=now_value, disabled=True)
+                values[column] = now_value
+            elif is_number[column]:
+                values[column] = st.number_input(column, min_value=1, value=1, step=1, format="%d")
             else:
                 values[column] = st.text_input(column)
         if st.form_submit_button("Add row"):
-            add_record(conn, values)
-            st.success("Row added.")
+            missing = [column for column in columns if not is_number[column] and not str(values[column]).strip()]
+            bad_number = [column for column in columns if is_number[column] and not float(values[column]).is_integer()]
+            zero_number = [column for column in columns if is_number[column] and float(values[column]).is_integer() and int(values[column]) == 0]
+            if missing:
+                st.error(f"Fill in all fields: {', '.join(missing)}")
+            elif bad_number:
+                st.error(f"There is a decimal value in your input: {', '.join(bad_number)}")
+            elif zero_number:
+                st.error(f"0 is not allowed: {', '.join(zero_number)}")
+            else:
+                cleaned = {}
+                for column in columns:
+                    if column == "created_at":
+                        cleaned[column] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    elif is_number[column]:
+                        cleaned[column] = int(values[column])
+                    else:
+                        cleaned[column] = str(values[column]).strip()
+                add_record(conn, cleaned)
+                st.success("Row added.")
 
 with edit_tab:
-    row_id = st.number_input("row_id (shown on the Data page)", min_value=1, step=1, key="edit_id")
+    row_id = st.number_input("row_id (shown on the Data page)", min_value=1, step=1, format="%d", key="edit_id")
     column = st.selectbox("Column to change", columns, key="edit_col")
-    if is_number[column]:
-        new_value = st.number_input("New value", value=0.0, key="edit_number")
+    if column == "created_at":
+        now_value = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        st.text_input("New value (laptop time)", value=now_value, disabled=True, key="edit_time")
+        new_value = now_value
+    elif is_number[column]:
+        new_value = st.number_input("New value", min_value=1, value=1, step=1, format="%d", key="edit_number")
     else:
         new_value = st.text_input("New value", key="edit_text")
     if st.button("Save change"):
-        if update_record(conn, int(row_id), column, new_value):
-            st.success("Updated.")
+        if column == "created_at":
+            new_value = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if not is_number[column] and not str(new_value).strip():
+            st.error("Fill in a value.")
+        elif is_number[column] and not float(new_value).is_integer():
+            st.error("There is a decimal value in your input.")
+        elif is_number[column] and int(new_value) == 0:
+            st.error("0 is not allowed.")
         else:
-            st.error("No row has that id.")
+            if is_number[column]:
+                new_value = int(new_value)
+            else:
+                new_value = str(new_value).strip()
+            if update_record(conn, int(row_id), column, new_value):
+                st.success("Updated.")
+            else:
+                st.error("No row has that id.")
 
 with delete_tab:
-    delete_id = st.number_input("row_id of the row to delete", min_value=1, step=1, key="delete_id")
+    delete_id = st.number_input("row_id of the row to delete", min_value=1, step=1, format="%d", key="delete_id")
     sure = st.checkbox("Yes, delete it for good")
     if st.button("Delete row", disabled=not sure):
         if delete_record(conn, int(delete_id)):
